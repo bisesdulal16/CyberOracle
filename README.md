@@ -2,22 +2,30 @@
 
 ![CyberOracle CI](https://github.com/bisesdulal16/CyberOracle/actions/workflows/ci.yml/badge.svg)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Docker](https://img.shields.io/badge/docker-ready-blue.svg)]()
-[![Security](https://img.shields.io/badge/security-scanned-success.svg)]()
 [![Release](https://img.shields.io/badge/release-v1.0.0-blue.svg)](https://github.com/bisesdulal16/CyberOracle/releases/tag/v1.0.0)
 
-CyberOracle is a secure AI gateway that sits between users and Ollama-hosted LLMs. Every request is scanned for sensitive data, checked against role-based access policies, logged with tamper-evident hashes, and monitored in real time — before and after the model responds.
+CyberOracle is a secure AI gateway that sits between users and Ollama-hosted LLMs. Every request is scanned for sensitive data, checked against role-based access policies, logged with tamper-evident hashes, and monitored in real time, before and after the model responds.
+
+Built as a University of North Texas Cybersecurity capstone project (2026).
+
+```mermaid
+flowchart LR
+    U[User / client] -->|JWT| G[FastAPI gateway]
+    G --> R[RBAC + rate limiting]
+    R --> D[DLP scan: Presidio + regex]
+    D --> L[Ollama LLM]
+    L --> D2[DLP scan on response]
+    D2 --> U
+    G --> A[(PostgreSQL audit log<br/>SHA-256 hash + Fernet)]
+    A --> M[Grafana / Loki / Prometheus]
+    G --> X[Anomaly detection + Discord alerts]
+```
 
 ---
 
 ## Overview
-CyberOracle provides:
-- **Gateway** – FastAPI-based service running inside Docker with TLS-enabled reverse proxy.  
-- **Data Security** – Regex-based DLP (Data Loss Prevention), with planned integration of Microsoft Presidio and TruffleHog.  
-- **Compliance** – Policy checks (RBAC, red-team automation, continuous scanning).  
-- **Observability** – PostgreSQL logging with Grafana dashboards, Prometheus, and Loki.  
-- **Frontend** – React/Next.js dashboard for monitoring and interaction.  
 
+- **Gateway** — FastAPI service running in Docker behind a TLS-enabled reverse proxy
 - **DLP** — Detects and redacts PII/PHI (SSN, credit cards, API keys, emails, and 25+ more) using regex and Microsoft Presidio
 - **RBAC** — JWT-based access control with three roles: admin, developer, auditor
 - **Rate Limiting** — Per-IP, per-role sliding window enforced on every endpoint
@@ -27,6 +35,9 @@ CyberOracle provides:
 - **Audit Logging** — Every request written to PostgreSQL with SHA-256 integrity hash
 - **Grafana Dashboards** — DLP metrics, compliance panels (FERPA, HIPAA, NIST CSF), log analysis
 - **Scaling** — Docker Compose replica scaling + Kubernetes HPA (2–10 replicas)
+- **Red-team testing** — Automated prompt-injection test suite
+- **Secret scanning** — TruffleHog in CI on pushes to main and on pull requests
+- **Frontend** — Next.js dashboard for monitoring and interaction
 
 ---
 
@@ -74,9 +85,9 @@ docker compose ps
 
 | Service | URL |
 |---|---|
-| API | http://localhost:8000 |
-| Grafana | http://localhost:3001 |
-| PostgreSQL | localhost:5434 |
+| API | http://localhost:8004 |
+
+Grafana (3001) and PostgreSQL (5434) are not exposed on the host by default. Uncomment their `ports:` entries in `docker-compose.yml` to reach them directly.
 
 ### Option 2 — Manual
 
@@ -85,7 +96,7 @@ python -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
 pre-commit install
-./start.sh          # initializes DB and starts API on port 8001
+./start.sh          # initializes DB and starts API on port 8000
 ```
 
 ---
@@ -110,14 +121,17 @@ pre-commit install
 ## Authentication
 
 ```bash
-# Get a token
-TOKEN=$(curl -s -X POST http://localhost:8001/auth/login \
+# Base URL: http://localhost:8004 with Docker Compose, http://localhost:8000 with ./start.sh
+export CYBERORACLE_URL=http://localhost:8004
+
+# Get a token (use the ADMIN_PASSWORD you set in .env)
+TOKEN=$(curl -s -X POST $CYBERORACLE_URL/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"username":"admin","password":"changeme_admin"}' | jq -r '.access_token')
+  -d "{\"username\":\"admin\",\"password\":\"$ADMIN_PASSWORD\"}" | jq -r '.access_token')
 
-curl -H "Authorization: Bearer $TOKEN" http://localhost:8001/auth/me
+curl -H "Authorization: Bearer $TOKEN" $CYBERORACLE_URL/auth/me
 
-# Authenticate all three roles at once
+# Authenticate all three roles at once (reads CYBERORACLE_URL)
 bash scripts/auth_all_roles.sh
 
 # Export tokens as shell variables
@@ -152,7 +166,7 @@ For Let's Encrypt production setup see [docs/TLS_SETUP.md](docs/TLS_SETUP.md).
 ## Deployment (Production Server)
 
 ```bash
-ssh STUDENTS\bd0495@cyberoracle.eng.unt.edu
+ssh <user>@<your-server>
 cd /opt/CyberOracle
 
 git fetch --all && git reset --hard origin/main && git pull origin main
@@ -229,8 +243,7 @@ bash scripts/package_release.sh v1.0.0
 
 ---
 
-**9\. Running the UI**
---------------------------
+## Running the UI
 
 To run the UI in development mode:
 
@@ -246,6 +259,13 @@ npm run dev
 ```
 
 The UI will be available at http://localhost:3000
+
+## Team
+
+- [@bisesdulal16](https://github.com/bisesdulal16) (Bishesh Dulal), team lead
+- [@QuocNhan-ux](https://github.com/QuocNhan-ux)
+- [@NiallJC](https://github.com/NiallJC)
+- [@pradip676](https://github.com/pradip676)
 
 ## License
 
